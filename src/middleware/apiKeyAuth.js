@@ -5,6 +5,8 @@
  * If API_KEY is not set or empty, authentication is skipped (open access).
  */
 
+const safeEqual = require('./safe-equal');
+
 const apiKeyAuth = (req, res, next) => {
     const apiKey = process.env.API_KEY;
     
@@ -22,7 +24,7 @@ const apiKeyAuth = (req, res, next) => {
         });
     }
     
-    if (providedKey !== apiKey) {
+    if (!safeEqual(providedKey, apiKey)) {
         return res.status(403).json({
             success: false,
             message: 'Invalid API key'

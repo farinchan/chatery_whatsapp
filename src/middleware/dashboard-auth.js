@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const safeEqual = require('./safe-equal');
 
 const AUTH_SECRET = process.env.SESSION_SECRET || process.env.API_KEY || 'chatery_secure_dashboard_secret_2026';
 
@@ -76,7 +77,7 @@ function dashboardAuthGuard(req, res, next) {
     const hasConfiguredApiKey = !!(configuredApiKey && configuredApiKey !== '' && configuredApiKey !== 'your_api_key_here');
 
     // 1. If valid API key provided, allow
-    if (hasConfiguredApiKey && apiKey && apiKey === configuredApiKey) {
+    if (hasConfiguredApiKey && apiKey && safeEqual(apiKey, configuredApiKey)) {
         return next();
     }
 
@@ -88,7 +89,7 @@ function dashboardAuthGuard(req, res, next) {
     }
 
     // 3. If invalid API key was provided on API route, return 403
-    if (hasConfiguredApiKey && apiKey && apiKey !== configuredApiKey) {
+    if (hasConfiguredApiKey && apiKey && !safeEqual(apiKey, configuredApiKey)) {
         if (req.path.startsWith('/api/') || req.headers.accept?.includes('application/json')) {
             return res.status(403).json({
                 success: false,
