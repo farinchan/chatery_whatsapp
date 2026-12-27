@@ -108,6 +108,50 @@ class WhatsAppSession {
     }
     
     /**
+     * Handle a messages.upsert batch. Baileys can deliver several messages
+     * in one event (offline sync, bursts), so every entry is processed.
+     */
+    async _handleMessagesUpsert(m) {
+        // Validate messages array
+        if (!m?.messages || !Array.isArray(m.messages) || m.messages.length === 0) {
+            return;
+        }
+
+        for (const message of m.messages) {
+            try {
+                // Validate message structure
+                if (!message || !message.key || !message.key.remoteJid) {
+                    console.log(`⚠️ [${this.sessionId}] Received invalid message structure, skipping`);
+                    continue;
+                }
+
+                if (!message.key.fromMe && m.type === 'notify') {
+                    console.log(`📩 [${this.sessionId}] New message from:`, message.key.remoteJid);
+
+                    // Auto-save media if present
+                    await this._autoSaveMedia(message);
+
+                    // Emit message to WebSocket
+                    const formattedMessage = MessageFormatter.formatMessage(message, this.store);
+                    wsManager.emitMessage(this.sessionId, formattedMessage);
+
+                    // Send webhook
+                    this._sendWebhook('message', formattedMessage);
+                } else if (message.key.fromMe && m.type === 'notify') {
+                    // Message sent confirmation
+                    const formattedMessage = MessageFormatter.formatMessage(message, this.store);
+                    wsManager.emitMessageSent(this.sessionId, formattedMessage);
+
+                    // Send webhook
+                    this._sendWebhook('message.sent', formattedMessage);
+                }
+            } catch (error) {
+                console.error(`❌ [${this.sessionId}] Error processing message upsert:`, error.message);
+            }
+        }
+    }
+
+    /**
      * Send webhook notification to all configured webhook URLs
      */
     async _sendWebhook(event, data) {
@@ -362,45 +406,7 @@ class WhatsAppSession {
         this.socket.ev.on('creds.update', saveCreds);
 
         // Messages upsert (new messages)
-        this.socket.ev.on('messages.upsert', async (m) => {
-            try {
-                // Validate messages array
-                if (!m?.messages || !Array.isArray(m.messages) || m.messages.length === 0) {
-                    return;
-                }
-                
-                const message = m.messages[0];
-                
-                // Validate message structure
-                if (!message || !message.key || !message.key.remoteJid) {
-                    console.log(`⚠️ [${this.sessionId}] Received invalid message structure, skipping`);
-                    return;
-                }
-                
-                if (!message.key.fromMe && m.type === 'notify') {
-                    console.log(`📩 [${this.sessionId}] New message from:`, message.key.remoteJid);
-                    
-                    // Auto-save media if present
-                    await this._autoSaveMedia(message);
-                    
-                    // Emit message to WebSocket
-                    const formattedMessage = MessageFormatter.formatMessage(message, this.store);
-                    wsManager.emitMessage(this.sessionId, formattedMessage);
-                    
-                    // Send webhook
-                    this._sendWebhook('message', formattedMessage);
-                } else if (message.key.fromMe && m.type === 'notify') {
-                    // Message sent confirmation
-                    const formattedMessage = MessageFormatter.formatMessage(message, this.store);
-                    wsManager.emitMessageSent(this.sessionId, formattedMessage);
-                    
-                    // Send webhook
-                    this._sendWebhook('message.sent', formattedMessage);
-                }
-            } catch (error) {
-                console.error(`❌ [${this.sessionId}] Error processing message upsert:`, error.message);
-            }
-        });
+        this.socket.ev.on('messages.upsert', (m) => this._handleMessagesUpsert(m));
 
         // Messages update (status: read, delivered, etc)
         this.socket.ev.on('messages.update', (updates) => {
